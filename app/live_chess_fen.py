@@ -1039,6 +1039,7 @@ class LiveInference:
         self.turn = getattr(args, "turn", "w")
         self.flip = getattr(args, "flip", False)
         self.castling = getattr(args, "castling", "-")
+        self.confidence = float(np.clip(getattr(args, "confidence", 0.25), 0.05, 0.95))
         self.show_masks = True
         self.active_model_idx: int | None = None  # None = show all models
         self.manual_locked = False
@@ -1080,6 +1081,10 @@ class LiveInference:
                     self.castling = CASTLING_PRESETS[(idx + 1) % len(CASTLING_PRESETS)]
                 except ValueError:
                     self.castling = CASTLING_PRESETS[0]
+            elif key in (ord("+"), ord("=")):
+                self.confidence = round(min(0.95, self.confidence + 0.05), 2)
+            elif key in (ord("-"), ord("_")):
+                self.confidence = round(max(0.05, self.confidence - 0.05), 2)
             elif key == ord("m"):
                 self.show_masks = not self.show_masks
                 return  # display-only toggle; keep current FEN & predictions
@@ -1110,6 +1115,7 @@ class LiveInference:
                 "turn": self.turn,
                 "flip": self.flip,
                 "castling": self.castling,
+                "confidence": self.confidence,
                 "show_masks": self.show_masks,
                 "active_model_idx": self.active_model_idx,
                 "manual_locked": self.manual_locked,
@@ -1201,7 +1207,7 @@ class LiveInference:
 
         while not self._stop.is_set():
             frame, sequence, captured_at = self.camera.sample()
-            if frame is None or sequence == last_sequence:
+            if frame is None or sequence == last_sequence or getattr(frame, "size", 0) == 0 or frame.ndim < 2:
                 sleep(0.01)
                 continue
             last_sequence = sequence
@@ -1213,6 +1219,7 @@ class LiveInference:
                 turn = self.turn
                 flip = self.flip
                 castling = self.castling
+                confidence = self.confidence
                 show_masks = self.show_masks
                 manual_locked = self.manual_locked
                 active_model_idx = self.active_model_idx
@@ -1248,14 +1255,14 @@ class LiveInference:
                 warped = cv2.warpPerspective(frame, transform, (size, size))
                 if flip:
                     warped = cv2.rotate(warped, cv2.ROTATE_180)
-                detections = self.pieces.detect(warped, self.args.confidence, self.args.imgsz)
+                detections = self.pieces.detect(warped, confidence, self.args.imgsz)
                 if smoother is not None:
                     detections = smoother.update(detections)
                 detections = repair_king_queen_detections(detections)
                 mapped = detections
                 rectified_view = warped
             else:
-                detections = self.pieces.detect(frame, self.args.confidence, self.args.imgsz)
+                detections = self.pieces.detect(frame, confidence, self.args.imgsz)
                 if smoother is not None:
                     detections = smoother.update(detections)
                 if corners is not None:
@@ -1332,6 +1339,9 @@ class LiveInference:
                     if corners is None:
                         self.fen = "Esperando tablero (pulsa [c] para marcar 4 esquinas)"
                         self.fen_status = "Tablero no detectado"
+                    elif not detections:
+                        self.fen = f"Sin detecciones (conf>={confidence:.2f}; usa +/- para ajustar)"
+                        self.fen_status = f"Sin detecciones (conf {confidence:.2f})"
                     else:
                         self.fen = "FEN necesita etiquetas con color (12 clases)"
                         self.fen_status = "Sin piezas detectadas"
@@ -1974,7 +1984,7 @@ def _run_mss_screen_capture(
                 args.region_is_board = new_region is not None
                 inference.control(ord("r"))
                 continue
-            if key in (ord("t"), ord("f"), ord("r"), ord("k"), ord("m"), ord("0")) or (ord("1") <= key <= ord("9")):
+            if key in (ord("t"), ord("f"), ord("r"), ord("k"), ord("m"), ord("0"), ord("+"), ord("="), ord("-"), ord("_")) or (ord("1") <= key <= ord("9")):
                 inference.control(key)
     finally:
         inference.stop()
@@ -2186,10 +2196,12 @@ def main() -> int:
                         panel_crop = board_vis[:500, args.size:]
                         panel_h = round(panel_crop.shape[0] * (col_w / panel_crop.shape[1]))
                         panel_part = cv2.resize(panel_crop, (col_w, panel_h), interpolation=cv2.INTER_AREA)
-                        footer = np.full((46, col_w, 3), (22, 24, 28), dtype=np.uint8)
+                        footer = np.full((62, col_w, 3), (22, 24, 28), dtype=np.uint8)
                         cv2.line(footer, (12, 2), (col_w - 12, 2), (70, 75, 85), 1)
-                        cv2.putText(footer, "[r] Auto-tablero  [c] Manual  [v] Vista  [t] Turno", (12, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.44, (185, 195, 210), 1, cv2.LINE_AA)
-                        cv2.putText(footer, "[f] Girar  [0/1-5] Modelos  [m] Mascaras  [q] Salir", (12, 39), cv2.FONT_HERSHEY_SIMPLEX, 0.44, (185, 195, 210), 1, cv2.LINE_AA)
+                        perf_txt = f"YOLO {snap['inference_fps']:.1f} FPS | {snap['latency_ms']:.0f} ms | conf {snap['confidence']:.2f}"
+                        cv2.putText(footer, perf_txt, (12, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.44, (90, 255, 140), 1, cv2.LINE_AA)
+                        cv2.putText(footer, "[r] Auto-tablero  [c] Manual  [v] Vista  [t] Turno", (12, 37), cv2.FONT_HERSHEY_SIMPLEX, 0.43, (185, 195, 210), 1, cv2.LINE_AA)
+                        cv2.putText(footer, "[f] Girar  [+/-] Conf  [0/1-5] Modelos  [m] Mascaras  [q] Salir", (12, 55), cv2.FONT_HERSHEY_SIMPLEX, 0.43, (185, 195, 210), 1, cv2.LINE_AA)
                         display_img = np.vstack([board_part, panel_part, footer])
                     else:
                         display_img = board_vis
@@ -2242,7 +2254,7 @@ def main() -> int:
                     cv2.imwrite(str(out_path), board_vis)
                     print(f"Snapshot guardado: {out_path} | FEN: {snap['fen']}")
                     continue
-                if key in (ord("t"), ord("f"), ord("k"), ord("m"), ord("0")) or (ord("1") <= key <= ord("9")):
+                if key in (ord("t"), ord("f"), ord("k"), ord("m"), ord("0"), ord("+"), ord("="), ord("-"), ord("_")) or (ord("1") <= key <= ord("9")):
                     inference.control(key)
         finally:
             if inference is not None:
@@ -2312,7 +2324,7 @@ def main() -> int:
             geometry = "manual" if snap["manual_locked"] else ("auto-locked" if corners is not None else "buscando")
             status_line = (
                 f"{window_name.upper()} | YOLO {inference_fps:.1f} FPS | {latency_ms:.0f} ms | "
-                f"board: {geometry} | [c] 4 esquinas [r] auto [t] turno [q] salir"
+                f"conf {snap['confidence']:.2f} | board: {geometry} | [c] esquinas [+/-] conf [q] salir"
             )
             cv2.putText(preview, status_line, (14, 26), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (90, 255, 140), 1, cv2.LINE_AA)
 
@@ -2397,7 +2409,7 @@ def main() -> int:
                 cv2.imwrite(str(out_path), board_vis)
                 print(f"Snapshot guardado: {out_path} | FEN: {visible_fen}")
                 continue
-            if key in (ord("t"), ord("f"), ord("r"), ord("k"), ord("m"), ord("0")) or (ord("1") <= key <= ord("9")):
+            if key in (ord("t"), ord("f"), ord("r"), ord("k"), ord("m"), ord("0"), ord("+"), ord("="), ord("-"), ord("_")) or (ord("1") <= key <= ord("9")):
                 inference.control(key)
     finally:
         inference.stop()

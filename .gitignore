@@ -34,6 +34,7 @@ __marimo__/
 
 # Local datasets and downloaded cache
 /data/*
+!/data/README.md
 # Trained checkpoints are tracked with Git LFS (see .gitattributes). The raw
 # archives, the cleaned Parquet samples and the bundled Hugging Face cache stay
 # out of Git: notebook 01 regenerates the samples on demand.
@@ -60,12 +61,23 @@ Thumbs.db
 
 # Generated outputs and artifacts
 /outputs/
+*.torchscript
 
 # Superpowers / agent working directories
 superpowers/
 .superpowers/
 
-# Docs: keep local/generated files out of Git, except the shared technical guide.
+# Docs: keep local/generated files out of Git, except the shared technical guides and deliverables.
 /docs/*
 !/docs/vision_tecnica_tablero.md
 !/docs/Documento_Tecnico_Vision_Tablero_Ajedrez.docx
+!/docs/datasheet.md
+!/docs/costos.md
+!/docs/robustez_y_despliegue.md
+!/docs/interpretabilidad.md
+!/docs/informe_etico.md
+!/docs/informe_etico.pdf
+!/docs/caso_sector.pdf
+!/docs/defensa.pdf
+!/docs/models/
+!/docs/figuras/

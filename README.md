@@ -6,18 +6,26 @@ Pipeline de Big Data, Deep Learning y Visión por Computadora sobre datos oficia
 cámara / pantalla / foto ──▶ rectificación (OpenCV) ──▶ piezas (YOLO-seg) ──▶ FEN ──▶ mejor jugada (UCI)
 ```
 
-> **Inicio rápido (probar el proyecto sin volver a entrenar):**
+> **Inicio rápido (demo en un comando sin volver a entrenar):**
 > ```bash
 > uv sync
 > git lfs pull
-> uv run python scripts/live_chess_fen.py --source screen
+> uv run python app/live_chess_fen.py --source screen
 > ```
-> Abre una partida en **Chess.com** o **Lichess** en un lado de tu pantalla y ejecuta el comando: detecta el tablero en automático (sin clics ni recuadros manuales), muestra cada pieza con su caja, nombre y porcentaje de confianza, y sugiere la mejor siguiente jugada comparando los 5 modelos entrenados. Para más modos (webcam, foto única, tablero físico y controles con teclado), consulta la sección [5.2 Visión en vivo](#52-visión-en-vivo-cámara--pantalla--tablero--fen--jugada).
+> Abre una partida o tablero de análisis en **Chess.com** o **Lichess** en un lado de tu pantalla y ejecuta el comando: detecta el tablero en automático (sin clics ni recuadros manuales), muestra cada pieza con su caja, máscara, nombre y porcentaje de confianza, mide FPS/latencia en pantalla y sugiere la mejor siguiente jugada comparando los 5 modelos entrenados.
+>
+> **Nota sobre dependencias:** Este repositorio **no incluye `requirements.txt`** porque [`uv`](https://docs.astral.sh/uv/) gestiona el entorno y las versiones fijas directamente mediante [`pyproject.toml`](pyproject.toml) y [`uv.lock`](uv.lock) (`uv sync`).
 
 ## Contenido
 
-- [1. Descripción general](#1-descripción-general)
-- [2. Arquitectura y estructura del repositorio](#2-arquitectura-y-estructura-del-repositorio)
+- [1. Descripción general, problema, usuario e integrantes](#1-descripción-general-problema-usuario-e-integrantes)
+  - [Problema y usuario](#problema-y-usuario)
+  - [Integrantes](#integrantes)
+  - [Conjunto de datos](#conjunto-de-datos)
+- [2. Arquitectura, justificación, resultados y estructura del repositorio](#2-arquitectura-justificación-resultados-y-estructura-del-repositorio)
+  - [Justificación de la arquitectura](#justificación-de-la-arquitectura)
+  - [Resultados principales y rendimiento en tiempo real](#resultados-principales-y-rendimiento-en-tiempo-real)
+  - [Reproducción en 5 comandos o menos y video de respaldo](#reproducción-en-5-comandos-o-menos-y-video-de-respaldo)
 - [3. Requisitos e instalación](#3-requisitos-e-instalación)
 - [4. Entrenamiento y obtención de modelos (3 rutas)](#4-entrenamiento-y-obtención-de-modelos-3-rutas)
   - [Ruta A · Usar los modelos ya guardados (rápida)](#ruta-a--usar-los-modelos-ya-guardados-rápida)
@@ -29,66 +37,128 @@ cámara / pantalla / foto ──▶ rectificación (OpenCV) ──▶ piezas (YO
   - [5.2 Visión en vivo (cámara / pantalla → tablero → FEN → jugada)](#52-visión-en-vivo-cámara--pantalla--tablero--fen--jugada)
   - [5.3 Demos heredadas (ArUco y fotos sin ArUco)](#53-demos-heredadas-aruco-y-fotos-sin-aruco)
 - [6. Explicación técnica del proyecto](#6-explicación-técnica-del-proyecto)
-  - [6.1 Predicción de jugadas (Enfoque 1 y Enfoque 3)](#61-predicción-de-jugadas-enfoque-1-y-enfoque-3)
-  - [6.2 Guardado y versionado de checkpoints](#62-guardado-y-versionado-de-checkpoints)
-  - [6.3 Pipeline de visión por computadora](#63-pipeline-de-visión-por-computadora)
-  - [6.4 Límites de escala](#64-límites-de-escala)
+- [7. Limitaciones y ética](#7-limitaciones-y-ética)
+- [8. Uso de IA generativa y créditos](#8-uso-de-ia-generativa-y-créditos)
 
 ---
 
-## 1. Descripción general
+## 1. Descripción general, problema, usuario e integrantes
+
+### Problema y usuario
+
+Estudiantes de ajedrez, jugadores aficionados y clubes universitarios necesitan digitalizar en tiempo real posiciones desde **tableros físicos 3D** (vistos por webcam o celular) o **tableros digitales 2D** (Chess.com / Lichess) a notación estándar **FEN** para analizarlas y estudiar mejores jugadas sin depender de tableros electrónicos costosos (DGT, USD $600–$1,000).
 
 El proyecto une dos módulos independientes que se integran en tiempo real:
 
-1. **Predicción de jugadas**: recibe una posición en notación **FEN** y devuelve las mejores jugadas legales en notación **UCI** con su probabilidad. Se entrenan y comparan cinco modelos a partir de dos fuentes oficiales de `database.lichess.org`:
-   - **Partidas estándar** (`lichess_db_standard_rated_AAAA-MM.pgn.zst`): jugadas humanas de Elo alto.
-   - **Evaluaciones de Stockfish** (`lichess_db_eval.jsonl.zst`): mejores jugadas calculadas por motor.
-2. **Visión por computadora**: localiza automáticamente el tablero con la webcam, corrige la perspectiva por homografía, detecta o segmenta las 12 clases de piezas con **YOLO**, construye el **FEN** y proyecta sobre el tablero real las flechas sugeridas por los modelos de jugadas.
+1. **Visión por computadora (núcleo del proyecto DL)**: localiza automáticamente el tablero en cámara o pantalla, corrige la perspectiva por homografía, detecta/segmenta las 12 clases de piezas con **YOLO11**, estabiliza el **FEN** y muestra en vivo cajas, máscaras, confianza, FPS y latencia.
+2. **Predicción de jugadas**: recibe el **FEN** y devuelve las mejores jugadas legales en notación **UCI** con su probabilidad comparando cinco modelos entrenados con datos oficiales de `database.lichess.org` (partidas estándar Elo ≥ 1900 y evaluaciones Stockfish profundidad ≥ 20).
 
-Todo el streaming de Lichess se hace directamente desde `database.lichess.org` sin descargar meses completos: cada flujo HTTP se cierra en cuanto se reúne la muestra solicitada.
+> **Uso exclusivamente educativo:** Este sistema está diseñado para estudio, entrenamiento y digitalización de partidas; no debe usarse como asistencia en partidas competitivas o clasificatorias en línea. Ver [`docs/caso_sector.pdf`](docs/caso_sector.pdf) y [`docs/informe_etico.pdf`](docs/informe_etico.pdf).
+
+### Integrantes
+
+| Integrante | Usuario / Correo Git | Código UDG |
+|---|---|---|
+| **Iosset** (`Iossex.Dev`) | `iossetking@gmail.com` | `[Completar código]` |
+| **Rodrigo Castillo** | `rodrigo.castillo1831@alumnos.udg.mx` | `[Completar código]` |
+| **Sebastian Espinosa** | `sebastian.espinosa251@gmail.com` | `[Completar código]` |
+
+### Conjunto de datos
+
+- **Visión 2D multi-estilo (`screen-chess-seg`):** 2,000 tableros sintéticos deterministas (`1,600` train / `200` valid / `200` test, semillas independientes `2026+split_index`) combinando Chess.com Neo (*alpha matting* de doble fondo) y Lichess `cburnett` sobre 8 temas de tablero con resaltados y degradaciones de cámara/pantalla (~51,500 instancias con polígonos en 12 clases).
+- **Visión 3D física (`dopaul/chess-pieces-merged`, CC BY 4.0):** 363 fotos reales de tableros físicos (354 válidas tras auditoría manual/automática que reparó 64 etiquetas rotadas 90° y descartó 9 irrecuperables), deduplicadas con SHA-256 por split sin fuga de información, más recortes balanceados (`CLASS_COPY_MULTIPLIER`) para el clasificador Etapa 2.
+- **Documentación completa:** Consulta el datasheet con fuentes, licencias, particiones sin fuga, distribución de clases y auditoría manual de etiquetas en [`docs/datasheet.md`](docs/datasheet.md) y [`data/README.md`](data/README.md).
 
 ---
 
-## 2. Arquitectura y estructura del repositorio
+## 2. Arquitectura, justificación, resultados y estructura del repositorio
 
 ```text
-database.lichess.org (.pgn.zst / .jsonl.zst)
+cámara / pantalla / foto
         │
         ▼
-[01_eda_and_cleaning.py]  (CPU)
-        │  data/processed/*.parquet (local, fuera de Git)
-        ├────────────────────────────────────┐
-        ▼                                    ▼
-[02_model_scratch_and_finetune.py]    [03_maia.py]         [scripts/train_*yolo*.py]
- (GPU: CNN desde cero + FT + LoRA)     (GPU: Maia-3 LoRA)   (GPU: detector/seg YOLO)
-        │                                    │                        │
-        └────────────────────┬───────────────┘                        │
-                             ▼                                        ▼
-                       data/models/*.pt (Git LFS, media precisión cuando aplica)
-                             │                                        │
-                             ├────────────────────────────────────────┤
-                             ▼                                        ▼
-               [04_model_playground.py]                    [scripts/live_chess_fen.py]
-                (Local · inspección FEN)                    (Local · webcam en vivo)
+[OpenCV Homografía 8×8]  (geometría determinista, 800×800 px)
+        │
+        ▼
+[YOLO11s-seg / YOLO11n]  (12 clases coloreadas · cajas + máscaras + confianza)
+        │
+        ▼
+[PieceLabelSmoother + FenStabilizer + sanitize_fen_castling]  (estabilización temporal)
+        │  FEN legal verificado
+        ▼
+[5 Modelos de Jugadas (data/models/*.pt)]  ──▶  [app/live_chess_fen.py] (AR en vivo · FPS/ms · +/- conf)
+                                           ──▶  [app/04_model_playground.py] (Inspección FEN)
 ```
 
-### Cuadernos (`notebooks/`)
+### Justificación de la arquitectura
 
-| Cuaderno | Función | Hardware ideal | Salidas |
+1. **Separación geometría determinista (OpenCV) + percepción neuronal (YOLO):** Una vez halladas las 4 esquinas del tablero, las 64 casillas se calculan exactamente por homografía (`0` entrenamiento extra, explicable y veloz). Rectificar el tablero a `800×800` antes de YOLO normaliza escala y perspectiva.
+2. **Elección de `YOLO11s-seg` (`screen-chess-pieces-seg.pt`) frente a alternativas (evidencia propia):**
+   - **Vs `YOLO11n` (`v1`, `512px`) en 3D (`data/models/chess-piece-shapes-v2-report.json`):** Escalar a `YOLO11s` (`640px`) + reparar las 64 etiquetas rotadas elevó el recall 3D de **63.9 % → 96.9 % (+33.0 pp)** y mAP@0.5 de **0.725 → 0.966 (+24.1 pp)**.
+   - **Vs `YOLO11n-seg` (`chess-pieces-seg.pt`, 5.73 MB) y exportación TorchScript (`eval/vision_eval_metrics.json`):** `YOLO11s-seg` alcanza **F1 macro = 1.000** (ID) y **0.9982** (OOD) con **Mask Dice = 0.962**. Al optimizarlo a `TorchScript` (`imgsz=416`), la latencia en CPU Apple M1 baja de **123.0 ms (8.1 FPS)** a **59.3 ms (16.9 FPS, 2.07× más rápido)**, superando la meta de ≥10 FPS incluso sin GPU. Para hardware limitado se conserva `YOLO11n-seg` (**30.7 ms / 32.6 FPS**).
+
+### Resultados principales y rendimiento en tiempo real
+
+*Hardware de medición:* Mac Apple Silicon (Apple M1 ARM64, macOS, PyTorch 2.15.0; inferencia medida en CPU y referencia MPS). Ver evaluación completa en [`eval/robustez.ipynb`](eval/robustez.ipynb), [`eval/auditoria_subgrupos.ipynb`](eval/auditoria_subgrupos.ipynb), [`docs/robustez_y_despliegue.md`](docs/robustez_y_despliegue.md) y [`MODEL_CARD.md`](MODEL_CARD.md).
+
+| Modelo / Evaluación | Conjunto | Precision | Recall | F1 Macro | mAP@0.5 | mAP@0.5:0.95 | Mask IoU / Dice | Latencia mediana (FPS) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| **`screen-chess-pieces-seg.pt`** (`YOLO11s-seg`) | Test ID (50 tab., 1,193 pzs) | 1.0000 | 1.0000 | **1.0000** | **1.0000** | **0.9989** | 0.9261 / **0.9616** | 123.0 ms (8.1 FPS · CPU 640px) |
+| **`screen-chess-pieces-seg.torchscript`** (Opt.) | Test OOD (60 tab., 1,604 pzs) | 0.9988 | 0.9975 | **0.9982** | **0.9968** | **0.9960** | 0.9275 / **0.9622** | **59.3 ms (16.9 FPS · CPU 416px)** |
+| **`chess-pieces-seg.pt`** (`YOLO11n-seg` ligero) | Variante compacta (5.73 MB) | — | — | — | — | — | Segmentación | **30.7 ms (32.6 FPS · CPU 416px)** |
+| **`chess-piece-shapes-v2.pt`** (`YOLO11s`, 6 formas) | Test 3D real / Test 2D | 0.9215 / 0.9996 | 0.9691 / 1.0000 | — | **0.9665** / **0.9950** | 0.7550 / 0.9950 | Detección | **43.8 ms (22.8 FPS · MPS 640px)** |
+| **`chess-piece-classifier.pt`** (`YOLO11s-cls`) | Test real 3D (421 recortes) | — | — | Top-1: **99.29 %** | Top-5: **100.0 %** | — | Clasificación | Etapa 2 (`160px`) |
+
+### Reproducción en 5 comandos o menos y video de respaldo
+
+> **Por qué no existe `requirements.txt`:** `uv` administra el entorno virtual y las versiones exactas de todas las dependencias a través de [`pyproject.toml`](pyproject.toml) y [`uv.lock`](uv.lock) (semillas fijadas `seed=42` y `seed=2026`).
+
+```bash
+# 1. Instalar entorno reproducible (reemplaza pip install -r requirements.txt)
+uv sync
+# 2. Descargar pesos versionados en Git LFS
+git lfs pull
+# 3. Verificar suite de pruebas unitarias (149 pruebas)
+uv run pytest -q
+# 4. Reproducir evaluación cuantitativa, OOD, exportación TorchScript y gráficas
+uv run python eval/run_vision_eval.py
+# 5. Correr la demo en tiempo real (un comando)
+uv run python app/live_chess_fen.py --source screen --imgsz 416
+```
+
+- **Video de respaldo (Plan B, 1–2 min):** `[Agregar enlace al video de respaldo de la demo funcionando antes de la defensa]`
+- **Presentación de defensa:** Subir PDF final en `docs/defensa.pdf`.
+
+### Estructura principal del repositorio
+
+- `app/`: aplicaciones locales en tiempo real — [`app/live_chess_fen.py`](app/live_chess_fen.py) (visión en vivo + 5 modelos + FPS/ms + umbral `+/-`) y [`app/04_model_playground.py`](app/04_model_playground.py) (playground Marimo).
+- `src/lichess_pipeline/`: lógica modular de visión (`chess_vision.py`), ingesta, parseo, codificación y modelos.
+- `scripts/`: entrenamiento reproducible de visión (`train_screen_chess_yoloseg.py`, `train_chess_piece_yolo.py`, `train_piece_shapes_v2.py`, `train_piece_classifier.py`) y utilidades.
+- `eval/`: evaluación reproducible ([`eval/run_vision_eval.py`](eval/run_vision_eval.py), [`eval/robustez.ipynb`](eval/robustez.ipynb), [`eval/auditoria_subgrupos.ipynb`](eval/auditoria_subgrupos.ipynb), [`eval/vision_eval_metrics.json`](eval/vision_eval_metrics.json)).
+- `notebooks/`: EDA y entrenamiento ([`notebooks/vision_eda_and_training.ipynb`](notebooks/vision_eda_and_training.ipynb) + cuadernos `01`–`03` de predicción de jugadas).
+- `docs/`: [`datasheet.md`](docs/datasheet.md), [`costos.md`](docs/costos.md), [`robustez_y_despliegue.md`](docs/robustez_y_despliegue.md), [`interpretabilidad.md`](docs/interpretabilidad.md), [`informe_etico.pdf`](docs/informe_etico.pdf), [`caso_sector.pdf`](docs/caso_sector.pdf), [`models/`](docs/models/) (una `MODEL_CARD.md` por cada modelo) y [`figuras/`](docs/figuras/).
+- `MODEL_CARD.md` y `LICENSE`: índice general de fichas de modelos y licencia MIT.
+
+### Cuadernos (`notebooks/`) y Aplicaciones (`app/`)
+
+| Archivo | Función | Hardware ideal | Salidas |
 |---|---|---|---|
-| `notebooks/01_eda_and_cleaning.py` | Streaming, exploración y limpieza de partidas `.pgn.zst` y evaluaciones `lichess_db_eval.jsonl.zst` | **CPU** | `data/processed/games_clean_sample.parquet`, `positions_games_sample.parquet`, `evals_clean_sample.parquet` |
-| `notebooks/02_model_scratch_and_finetune.py` | **Enfoque 1**: red convolucional residual desde cero (humanos) + ajuste de todos los pesos y ajuste LoRA (Stockfish) con validación cruzada | **GPU** | `data/models/approach1_scratch.pt`, `approach1_weight_ftuning.pt`, `approach1_lora_ftuning.pt` |
-| `notebooks/03_maia.py` | **Enfoque 3**: Maia-3 preentrenado (5M o 23M) + dos adaptadores LoRA (uno humano, otro Stockfish) | **GPU** | `data/models/maia3_lora_human.pt`, `maia3_lora_stockfish.pt` |
-| `notebooks/04_model_playground.py` | **Prueba visual**: detecta todos los `.pt`/`.pth` en `data/models/` (incluidas subcarpetas) y compara sus jugadas en un FEN o partida guardada; no entrena | **Local (CPU)** | — |
+| `notebooks/vision_eda_and_training.ipynb` | EDA de visión (distribución de clases, desbalance y curvas de entrenamiento/validación) | **Local (CPU)** | Gráficas en `docs/figuras/` |
+| `notebooks/01_eda_and_cleaning.py` | Streaming, exploración y limpieza de partidas `.pgn.zst` y evaluaciones `lichess_db_eval.jsonl.zst` | **CPU** | `data/processed/*.parquet` |
+| `notebooks/02_model_scratch_and_finetune.py` | **Enfoque 1**: CNN residual desde cero (humanos) + Full FT y LoRA (Stockfish) con CV | **GPU** | `data/models/approach1_*.pt` |
+| `notebooks/03_maia.py` | **Enfoque 3**: Maia-3 preentrenado + dos adaptadores LoRA (humano y Stockfish) | **GPU** | `data/models/maia3_lora_*.pt` |
+| `app/04_model_playground.py` | **Prueba visual (local)**: detecta todos los `.pt`/`.pth` en `data/models/` y compara sus jugadas en un FEN | **Local (CPU)** | Interfaz Marimo |
+| `app/live_chess_fen.py` | **Demo en tiempo real (local)**: webcam / pantalla / foto → rectificación → YOLO-seg → FEN → 5 modelos | **Local** | Ventana OpenCV (FPS, ms, conf) |
 
-### Scripts principales (`scripts/`)
+### Scripts de entrenamiento y evaluación (`scripts/`)
 
 | Script | Función | Hardware ideal | Salida principal |
 |---|---|---|---|
-| `scripts/train_chess_piece_yolo.py` | Exporta `dopaul/chess-pieces-merged` (CC BY 4.0) y entrena `yolo11n` para las 12 clases de piezas físicas | **GPU** (`mps` / CUDA `0`) | `data/models/chess-pieces.pt` |
-| `scripts/generate_screen_template.py` | Genera la plantilla 2D de posición inicial (`800×800`, colores verde/crema) para entrenar el modelo de pantalla | **Local (CPU)** | `data/vision/screen-template.png` |
-| `scripts/train_screen_chess_yoloseg.py` | Genera 2,000 tableros sintéticos multi-estilo (Chess.com Neo + Lichess cburnett, 8 temas, resaltados y artefactos de cámara/pantalla) y entrena `yolo11s-seg` | **GPU** (`mps` / CUDA `0`) | `data/models/screen-chess-pieces-seg.pt` |
-| `scripts/live_chess_fen.py` | Vista en vivo (webcam, captura directa de pantalla o foto): tablero → rectificación → YOLO-seg → FEN → flechas y consenso de los 5 modelos | **Local** | Ventana(s) OpenCV en vivo |
+| `scripts/train_chess_piece_yolo.py` | Exporta `dopaul/chess-pieces-merged` (CC BY 4.0) y entrena `yolo11n` para las 12 clases físicas | **GPU** (`mps` / CUDA `0`) | `data/models/chess-pieces.pt` |
+| `scripts/generate_screen_template.py` | Genera la plantilla 2D de posición inicial (`800×800`) para el modelo de pantalla | **Local (CPU)** | `data/vision/screen-template.png` |
+| `scripts/train_screen_chess_yoloseg.py` | Genera 2,000 tableros sintéticos multi-estilo (Chess.com Neo + Lichess `cburnett`, 8 temas) y entrena `yolo11s-seg` | **GPU** (`mps` / CUDA `0`) | `data/models/screen-chess-pieces-seg.pt` |
+| `scripts/train_piece_shapes_v2.py` | Repara 64 etiquetas rotadas 90°, deduplica (SHA-256) y entrena detector mixto 2D/3D `yolo11s` | **GPU** (`mps` / CUDA `0`) | `data/models/chess-piece-shapes-v2.pt` |
+| `scripts/train_piece_classifier.py` | Entrena clasificador Etapa 2 (`yolo11s-cls`, 160 px) balanceado con `CLASS_COPY_MULTIPLIER` | **GPU** (`mps` / CUDA `0`) | `data/models/chess-piece-classifier.pt` |
 | `scripts/compact_checkpoints.py` | Convierte checkpoints antiguos a media precisión (`float16`); `--dry-run` solo informa el ahorro | **Local (CPU)** | Checkpoints compactados |
 | `scripts/chessboard_camera_demo.py` / `chessboard_photo_demo.py` / `generate_aruco_markers.py` | Demos heredadas de calibración con ArUco o esquinas manuales | **Local** | Tablero rectificado |
 
@@ -487,48 +557,35 @@ Estas utilidades solo localizan y rectifican el tablero (no predicen jugadas; el
 
 ## 6. Explicación técnica del proyecto
 
-### 6.1 Predicción de jugadas (Enfoque 1 y Enfoque 3)
+El sistema separa de forma modular la **percepción visual** de la **predicción de jugadas**, conectados mediante un contrato único y verificable (una cadena **FEN** válida):
 
-#### Enfoque 1 · Red convolucional residual desde cero + dos ajustes finos (`02_model_scratch_and_finetune.py`)
-
-- **Entrada y codificación (`18 × 8 × 8`)**: recibe un FEN y lo codifica siempre desde la perspectiva del bando al que le toca mover (si mueven negras, se reflejan tablero y jugada). Los 18 planos son: 6 piezas propias, 6 del rival, 4 derechos de enroque, 1 casilla de captura al paso y 1 con el turno original.
-- **Arquitectura (`ChessPolicyNet`)**: torre convolucional residual (4 bloques `3×3`, 128 canales, campo receptivo de todo el tablero) y cabeza espacial factorizada: cada casilla se proyecta a un vector de origen y otro de destino, y cada jugada puntúa como su producto escalar más un sesgo aprendido `64 × 64`. Esto reduce el modelo a **~1.2 M parámetros** (~2.4 MB en `float16`) frente a 34 M de una cabeza plana y comparte aprendizaje entre casillas.
-- **Salida y legalidad**: `64 × 64 = 4096` clases `origen → destino`. Las jugadas ilegales se enmascaran con `python-chess` antes del `softmax`, garantizando salidas 100 % legales por construcción.
-- **Etapas de entrenamiento**:
-  1. **Desde cero (`approach1_scratch.pt`)**: jugadas humanas de Elo alto con Adam y decaimiento coseno.
-  2. **Ajuste de todos los pesos (`approach1_weight_ftuning.pt`)**: reentrena la red completa con mejores jugadas de Stockfish (`lr=1e-4`).
-  3. **Ajuste LoRA (`approach1_lora_ftuning.pt`)**: congela la red base y entrena correcciones de bajo rango (`B·A`) en las convoluciones residuales, las proyecciones de la cabeza y el sesgo espacial (~86k parámetros, ≈7 % de la red). Al guardar, el adaptador se fusiona en un `ChessPolicyNet` normal.
-- **Evaluación**: se reserva un **20 % de prueba** intacto hasta el final y el 80 % restante se evalúa con **validación cruzada de 5 particiones**, agrupando partidas completas por `game_id` en la etapa 1 para evitar fuga de posiciones casi idénticas. El dispositivo se selecciona automáticamente (`CUDA` → `MPS` → `CPU`).
-
-#### Enfoque 3 · Maia-3 preentrenado + LoRA (`03_maia.py`)
-
-- Parte de [Maia-3](https://github.com/CSSLab/maia3) (5M o 23M parámetros, arquitectura Chessformer del CSSLab de la Universidad de Toronto, licencia AGPL-3.0), descargado desde Hugging Face a `data/models/maia3/`.
-- Congela los pesos base y añade adaptadores LoRA (~100k parámetros con rango 8, <1 MB en disco) sobre el MLP de cada bloque del transformer y las dos proyecciones de la cabeza de jugadas (`src/lichess_pipeline/model/maia3_lora.py`).
-- Entrena dos adaptadores independientes a partir del mismo Maia-3:
-  - **A · humano (`maia3_lora_human.pt`)**: `positions_games_sample.parquet` (`fen` → `move_uci`, usando el Elo medio de cada partida).
-  - **B · Stockfish (`maia3_lora_stockfish.pt`)**: `evals_clean_sample.parquet` (`fen` → `best_move`, con Elo fijo configurable, 2500 por defecto).
-- Usa **4352 clases** (4096 `origen → destino` más 256 promociones), distinguiendo coronar dama de caballo/torre/alfil, y entrena con precisión mixta (`torch.autocast`) en CUDA.
+- **Visión por computadora (`src/lichess_pipeline/chess_vision.py`, `app/live_chess_fen.py`):**
+  - Localiza automáticamente el tablero (en pantalla o cámara) y aplica una homografía OpenCV para obtener una vista cenital cuadrada (`800×800`) antes de inferir con **YOLO11s-seg** (`screen-chess-pieces-seg.pt`) o **YOLO11n** (`chess-pieces.pt`).
+  - La captura e inferencia corren en hilos separados con suavizado temporal (`PieceLabelSmoother`), estabilización de FEN (`FenStabilizer`), saneamiento de enroques (`sanitize_fen_castling`), control de umbral de confianza en vivo (`+`/`-`) y optimización a **TorchScript** (`imgsz=416`, 16.9 FPS en CPU).
+- **Predicción de jugadas (`src/lichess_pipeline/model/`, `notebooks/02` y `03`):**
+  - Codifica el tablero en tensores `18×8×8` desde la perspectiva del bando al turno y compara cinco modelos: tres basados en `ChessPolicyNet` (~1.22 M parámetros, guardados en `float16` de 2.36 MB: desde cero, ajuste completo y LoRA `r=8`) y dos adaptadores LoRA (<1 MB) sobre **Maia-3**.
+  - Todas las jugadas ilegales se enmascaran con `python-chess` antes del `softmax`, garantizando salidas 100 % legales.
+- **Documentación detallada:** Consulta [`docs/datasheet.md`](docs/datasheet.md), [`docs/interpretabilidad.md`](docs/interpretabilidad.md), [`docs/robustez_y_despliegue.md`](docs/robustez_y_despliegue.md), [`docs/costos.md`](docs/costos.md) y las fichas individuales en [`docs/models/`](docs/models/).
 
 ---
 
-### 6.2 Guardado y versionado de checkpoints
+## 7. Limitaciones y ética
 
-- `save_policy_checkpoint` guarda el `state_dict` en media precisión (`float16`), reduciendo el peso a la mitad (~2.4 MB por modelo) sin degradar predicciones (al cargar vuelven a `float32`).
-- `load_policy_checkpoint` detecta automáticamente la arquitectura (18 planos espaciales, checkpoints antiguos `_v1`/`_v2` de 13 planos con cabeza plana, y adaptadores Maia-3) y avisa claramente si un archivo `.pt` es un puntero de Git LFS aún sin descargar.
-- La validación cruzada del cuaderno `02` mantiene los pesos intermedios de cada partición en memoria (en media precisión) en lugar de escribir cientos de MB en disco.
-- Usa `scripts/compact_checkpoints.py` (`--dry-run` para simular) si quieres compactar checkpoints antiguos a `float16`.
-
----
-
-### 6.3 Pipeline de visión por computadora
-
-- **Modelo de pantalla reentrenado en Colab (`screen-chess-pieces-seg.pt`)**: antes fallaba en piezas de Chess.com porque solo se había entrenado con un estilo y fondo verde plano. Se reentrenó con `yolo11s-seg` sobre 2,000 tableros sintéticos que combinan **Chess.com Neo** (extraído sin bordes verdes mediante *alpha matting* de doble fondo) y **Lichess `cburnett`**, en 8 temas de color, con casillas resaltadas de última jugada, jaque, coordenadas y degradaciones de cámara/pantalla. En el conjunto de prueba (200 tableros, 5,158 piezas) alcanzó **99.97 % de precisión**, **100 % de recall** y **1.000 de mAP50**.
-- **Rectificación antes de YOLO y detección multi-tema**: en modo pantalla primero se ubica el tablero (ya sea verde Chess.com o cualquier otro color por periodicidad de la cuadrícula 8×8 con `detect_any_screen_board`) y se rectifica a `800×800` **antes** de pasarlo a YOLO-seg. Así las piezas siempre llegan al tamaño exacto de entrenamiento, evitando confusiones por fondo o perspectiva.
-- **Captura directa de pantalla sin bucle infinito**: `--source screen` detecta la escala Retina de macOS, abre un selector de un solo arrastre, cierra la ventana de selección antes de empezar y coloca una sola ventana compacta (`Chess Assistant`) al costado libre del tablero para no tapar el navegador.
-- **Estabilidad, cajas con porcentaje e integración con los 5 modelos**: la captura y la inferencia corren en hilos separados con suavizado entre frames (`PieceLabelSmoother`) y estabilización de FEN (`FenStabilizer`). Además `sanitize_fen_castling` quita automáticamente enroques imposibles cuando se mueve rey o torre y `validate_fen_position` avisa en español si algo está mal (por ejemplo, turno invertido). En pantalla se muestran cajas con el nombre en español y confianza de cada pieza, máscaras opcionales, el consenso (`MEJOR JUGADA (X/5)`) y las flechas de los 5 modelos entrenados.
+- **Limitaciones técnicas:**
+  - En visión 2D/3D, oclusiones opacas directas (manos, cursores o ventanas encima del tablero) y reflejos intensos pueden provocar omisiones puntuales (6 errores de 1,604 piezas en la prueba OOD; mitigados con `--hold-missing 3`, `FenStabilizer` y ajuste interactivo `+/-`).
+  - La visión no puede inferir derechos históricos de enroque ni captura al paso a partir de un solo cuadro (se gestionan con la tecla `k` y `sanitize_fen_castling`).
+  - Los modelos `ChessPolicyNet` (`64×64`) promocionan peones por defecto a dama; solo los adaptadores Maia-3 (4,352 clases) distinguen subpromociones.
+- **Uso ético y privacidad:**
+  - Todo el procesamiento de cámara y pantalla ocurre **100 % en local** sin enviar imágenes a servidores externos ni almacenar datos personales (PII).
+  - La herramienta es estrictamente educativa y no debe emplearse para hacer trampa en partidas competitivas en línea. Detalles completos en [`MODEL_CARD.md`](MODEL_CARD.md) y [`docs/informe_etico.pdf`](docs/informe_etico.pdf).
 
 ---
 
-### 6.4 Límites de escala
+## 8. Uso de IA generativa y créditos
 
-El pipeline actual materializa los datasets de entrenamiento en memoria RAM (DataFrames de Polars, tensores de tablero `uint8` y máscaras de legalidad empaquetadas en bits en el cuaderno `02`, ~1.6 KB/posición, y booleanas de 4352 clases en `03`). Para entrenar a escala de decenas de millones de posiciones en un servidor de producción, la evolución natural consiste en escribir Parquet por bloques y sustituir `TensorDataset` por un `IterableDataset` que codifique cada FEN y su máscara bajo demanda, manteniendo intactos el parseo y el contrato de los modelos.
+- **Uso de IA generativa:** Se utilizaron asistentes de codificación basados en LLM (Claude Code / GitHub Copilot / Antigravity) como apoyo para estructuración de código auxiliar, pruebas unitarias (`pytest`), automatización de scripts de evaluación y redacción/organización de documentación técnica. Todo el diseño experimental, entrenamientos, métricas y verificación final fueron ejecutados y validados por el equipo.
+- **Créditos y licencias de terceros:**
+  - [Lichess Open Database](https://database.lichess.org/) (CC0 1.0)
+  - [`dopaul/chess-pieces-merged`](https://huggingface.co/datasets/dopaul/chess-pieces-merged) (CC BY 4.0)
+  - [Ultralytics YOLO11](https://github.com/ultralytics/ultralytics), [OpenCV](https://opencv.org/), [PyTorch](https://pytorch.org/), [`python-chess`](https://python-chess.readthedocs.io/) y [Maia-3](https://github.com/CSSLab/maia3) (CSSLab, Universidad de Toronto, AGPL-3.0).
+  - Código propio bajo licencia MIT ([`LICENSE`](LICENSE)).

@@ -10,7 +10,7 @@ import pytest
 from lichess_pipeline.chess_vision import PieceDetection
 
 spec = importlib.util.spec_from_file_location(
-    "live_chess_fen", Path(__file__).resolve().parents[1] / "scripts/live_chess_fen.py"
+    "live_chess_fen", Path(__file__).resolve().parents[1] / "app/live_chess_fen.py"
 )
 live = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(live)
@@ -478,3 +478,40 @@ def test_auto_detect_screen_board_region_masks_own_window_and_scales_retina():
         full_frame=full,
     )
     assert masked_region is None
+
+
+def test_runtime_confidence_adjustment_and_zero_detection_handling():
+    frame = np.zeros((800, 800, 3), dtype=np.uint8)
+    camera = SimpleNamespace(sample=lambda: (frame.copy(), 1, live.perf_counter()))
+    args = SimpleNamespace(
+        size=800, turn="w", flip=False, stable_frames=1, redetect_every=0,
+        confidence=0.25, imgsz=640, scene="2d", mode="screen", source="screen",
+        castling="KQkq", en_passant="-", screen_board=True, smooth=0.0,
+        full_frame_is_board=True,
+    )
+    seen_confs = []
+
+    def detect(image, conf, imgsz):
+        seen_confs.append(conf)
+        worker._stop.set()
+        return []
+
+    worker = live.LiveInference(camera, SimpleNamespace(detect=detect, is_segmentation=True), None, [], args)
+    worker.control(ord("+"))
+    assert worker.state()["confidence"] == 0.30
+    worker.control(ord("-"))
+    worker.control(ord("-"))
+    assert worker.state()["confidence"] == 0.20
+    # Lower clamp at 0.05
+    for _ in range(10):
+        worker.control(ord("-"))
+    assert worker.state()["confidence"] == 0.05
+    # Upper clamp at 0.95
+    for _ in range(30):
+        worker.control(ord("+"))
+    assert worker.state()["confidence"] == 0.95
+
+    worker._run()
+    assert seen_confs == [0.95]
+    assert worker.fen_valid is False
+    assert "Sin detecciones" in worker.fen_status

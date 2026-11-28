@@ -57,11 +57,9 @@ El proyecto une dos módulos independientes que se integran en tiempo real:
 
 ### Integrantes
 
-| Integrante | Usuario / Correo Git | Código UDG |
-|---|---|---|
-| **Iosset** (`Iossex.Dev`) | `iossetking@gmail.com` | `[Completar código]` |
-| **Rodrigo Castillo** | `rodrigo.castillo1831@alumnos.udg.mx` | `[Completar código]` |
-| **Sebastian Espinosa** | `sebastian.espinosa251@gmail.com` | `[Completar código]` |
+- Iosset Sandoval
+- Rodrigo Castillo
+- Sebastian Espinosa
 
 ### Conjunto de datos
 

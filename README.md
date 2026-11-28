@@ -65,6 +65,8 @@ El proyecto une dos módulos independientes que se integran en tiempo real:
 
 - **Visión 2D multi-estilo (`screen-chess-seg`):** 2,000 tableros sintéticos deterministas (`1,600` train / `200` valid / `200` test, semillas independientes `2026+split_index`) combinando Chess.com Neo (*alpha matting* de doble fondo) y Lichess `cburnett` sobre 8 temas de tablero con resaltados y degradaciones de cámara/pantalla (~51,500 instancias con polígonos en 12 clases).
 - **Visión 3D física (`dopaul/chess-pieces-merged`, CC BY 4.0):** 363 fotos reales de tableros físicos (354 válidas tras auditoría manual/automática que reparó 64 etiquetas rotadas 90° y descartó 9 irrecuperables), deduplicadas con SHA-256 por split sin fuga de información, más recortes balanceados (`CLASS_COPY_MULTIPLIER`) para el clasificador Etapa 2.
+- **Predicción de jugadas — Partidas humanas de Lichess (`positions_games_sample.parquet`, CC0 1.0):** Streaming HTTP desde `database.lichess.org` a lo largo de 36 meses (`2023-01` a `2025-12`, ambos jugadores Elo ≥ 1900, sin Bullet/UltraBullet, terminación normal y ≥ 10 plies): **58,122 partidas limpias → 3,855,929 posiciones humanas** (`48.58 MB`), particionadas 80/20 agrupando por `game_id` (`46,498` partidas dev / `11,624` test intacto) para evitar fuga de información.
+- **Predicción de jugadas — Evaluaciones Stockfish de Lichess (`evals_clean_sample.parquet`, CC0 1.0):** Streaming desde `lichess_db_eval.jsonl.zst` con profundidad Stockfish ≥ 20 (mediana 27): **10,000,000 posiciones únicas** (`340.72 MB`, `8.40 M` evaluaciones en centipeones + `1.60 M` en mate), deduplicadas por `norm_fen` (4 campos) y particionadas 80/20 (`8 M` dev / `2 M` test intacto). En conjunto suman **13,855,929 posiciones etiquetadas** (`396.73 MB` en Parquet).
 - **Documentación completa:** Consulta el datasheet con fuentes, licencias, particiones sin fuga, distribución de clases y auditoría manual de etiquetas en [`docs/datasheet.md`](docs/datasheet.md) y [`data/README.md`](data/README.md).
 
 ---
@@ -85,6 +87,9 @@ cámara / pantalla / foto
         │  FEN legal verificado
         ▼
 [5 Modelos de Jugadas (data/models/*.pt)]  ──▶  [app/live_chess_fen.py] (AR en vivo · FPS/ms · +/- conf)
+  • ChessPolicyNet (18×8×8 · CNN 4 resblocks · 1.22M · 4,096 clases)
+  • Maia-3 + LoRA (Chessformer · 0.82 MB · 4,352 clases + subpromociones)
+  • Máscara legal determinista (python-chess, -1e9 antes de softmax)
                                            ──▶  [app/04_model_playground.py] (Inspección FEN)
 ```
 
@@ -94,8 +99,16 @@ cámara / pantalla / foto
 2. **Elección de `YOLO11s-seg` (`screen-chess-pieces-seg.pt`) frente a alternativas (evidencia propia):**
    - **Vs `YOLO11n` (`v1`, `512px`) en 3D (`data/models/chess-piece-shapes-v2-report.json`):** Escalar a `YOLO11s` (`640px`) + reparar las 64 etiquetas rotadas elevó el recall 3D de **63.9 % → 96.9 % (+33.0 pp)** y mAP@0.5 de **0.725 → 0.966 (+24.1 pp)**.
    - **Vs `YOLO11n-seg` (`chess-pieces-seg.pt`, 5.73 MB) y exportación TorchScript (`eval/vision_eval_metrics.json`):** `YOLO11s-seg` alcanza **F1 macro = 1.000** (ID) y **0.9982** (OOD) con **Mask Dice = 0.962**. Al optimizarlo a `TorchScript` (`imgsz=416`), la latencia en CPU Apple M1 baja de **123.0 ms (8.1 FPS)** a **59.3 ms (16.9 FPS, 2.07× más rápido)**, superando la meta de ≥10 FPS incluso sin GPU. Para hardware limitado se conserva `YOLO11n-seg` (**30.7 ms / 32.6 FPS**).
+3. **Codificación canónica `18×8×8` + `ChessPolicyNet` con cabeza espacial factorizada (`1.22 M` parámetros, `2.36 MB` en `float16`):**
+   - Reflejar tablero y jugada cuando mueven negras permite que la red aprenda una única representación invariante al color; la cabeza espacial factorizada (`SpatialMoveHead`, `4,096` clases `origen → destino`) reduce el tamaño frente a una capa densa directa (`~33.8 M → 1.22 M` parámetros).
+   - Antes de `softmax`, `python-chess` enmascara todas las jugadas ilegales con `-1e9`, garantizando **100 % jugadas legales** por construcción sin búsqueda de árbol.
+4. **Entrenamiento en dos etapas (Full FT vs LoRA `r=8`) + `Maia-3` (`4,352` clases):**
+   - Preentrenar `ChessPolicyNet` en **3.86 M** posiciones humanas (`approach1_scratch.pt`) y luego especializar sobre **10 M** evaluaciones Stockfish permite comparar **Full-Weight FT** (100 % de los pesos, **+4.02 pp** en Stockfish Top-1) contra **LoRA `r=8`** (**86,016** parámetros entrenables = **7.0 %**, **+2.11 pp**, logrando más de la mitad de la ganancia con 93 % menos parámetros y latencia idéntica tras fusionar pesos).
+   - Los adaptadores **Maia-3 + LoRA** (`maia3_lora_human.pt` y `maia3_lora_stockfish.pt`, `0.82 MB` c/u) aprovechan la atención global del Transformer preentrenado **Chessformer** (CSSLab) y amplían el espacio de salida a **4,352 clases** para cubrir subpromociones (caballo, alfil, torre, dama).
 
 ### Resultados principales y rendimiento en tiempo real
+
+#### Visión por computadora
 
 *Hardware de medición:* Mac Apple Silicon (Apple M1 ARM64, macOS, PyTorch 2.15.0; inferencia medida en CPU y referencia MPS). Ver evaluación completa en [`eval/robustez.ipynb`](eval/robustez.ipynb), [`eval/auditoria_subgrupos.ipynb`](eval/auditoria_subgrupos.ipynb), [`docs/robustez_y_despliegue.md`](docs/robustez_y_despliegue.md) y [`MODEL_CARD.md`](MODEL_CARD.md).
 
@@ -106,6 +119,18 @@ cámara / pantalla / foto
 | **`chess-pieces-seg.pt`** (`YOLO11n-seg` ligero) | Variante compacta (5.73 MB) | — | — | — | — | — | Segmentación | **30.7 ms (32.6 FPS · CPU 416px)** |
 | **`chess-piece-shapes-v2.pt`** (`YOLO11s`, 6 formas) | Test 3D real / Test 2D | 0.9215 / 0.9996 | 0.9691 / 1.0000 | — | **0.9665** / **0.9950** | 0.7550 / 0.9950 | Detección | **43.8 ms (22.8 FPS · MPS 640px)** |
 | **`chess-piece-classifier.pt`** (`YOLO11s-cls`) | Test real 3D (421 recortes) | — | — | Top-1: **99.29 %** | Top-5: **100.0 %** | — | Clasificación | Etapa 2 (`160px`) |
+
+#### Predicción de jugadas (Holdout Test, `n = 20,000`, `seed=42`)
+
+Evaluados sobre muestras deterministas de los splits de prueba intactos (20 %: `774,867` posiciones de `11,624` partidas humanas no vistas y `2,000,000` posiciones Stockfish deduplicadas). En un medio juego típico (~30–40 jugadas legales), el azar equivale a ~2.5–3 % Top-1. Ver fichas individuales en [`docs/models/`](docs/models/).
+
+| Modelo (`data/models/`) | Arquitectura / Tamaño | Entrenamiento (Parám. entrenados) | Human Test Top-1 / Top-3 (Loss) | Stockfish Test Top-1 / Top-3 (Loss) | Notas clave |
+|---|---|---|---|---|---|
+| **`approach1_scratch.pt`** | `ChessPolicyNet` (1.22 M · 2.36 MB) | Etapa 1: 3.86 M humanas (100 %) | **46.79 %** / **74.94 %** (**1.6902**) | 37.12 % / 65.30 % (2.1096) | Base humana; en pos. inicial prefiere `e2e4` (54.7 %), `d2d4` (29.0 %) |
+| **`approach1_weight_ftuning.pt`** | `ChessPolicyNet` (1.22 M · 2.36 MB) | Etapa 2 Full FT: 10 M Stockfish (100 %) | 43.67 % / 72.89 % (1.7957) | **41.14 %** / **69.75 %** (**1.8540**) | **+4.02 pp** vs Scratch en Stockfish; pos. inicial `d2d4` (41.8 %), `e2e4` (40.0 %) |
+| **`approach1_lora_ftuning.pt`** | `ChessPolicyNet` + LoRA `r=8` (2.36 MB) | Etapa 2 LoRA: 10 M Stockfish (86k · **7 %**) | 42.97 % / 72.42 % (1.8178) | **39.23 %** / **67.59 %** (1.9339) | **+2.11 pp** con 93 % menos parámetros entrenables; fusión sin sobrecarga |
+| **`maia3_lora_human.pt`** | `Maia-3` + LoRA `r=8` (0.82 MB) | Adaptador sobre humanas (~100k parám.) | Condicionado por Elo | — | 4,352 clases (soporte completo de subpromociones) |
+| **`maia3_lora_stockfish.pt`** | `Maia-3` + LoRA `r=8` (0.82 MB) | Adaptador sobre Stockfish (~100k parám.) | — | Elo objetivo 2500 | 4,352 clases (subpromociones) + atención global Chessformer |
 
 ### Reproducción en 5 comandos o menos y video de respaldo
 

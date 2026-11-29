@@ -149,8 +149,8 @@ uv run python eval/run_vision_eval.py
 uv run python app/live_chess_fen.py --source screen --imgsz 416
 ```
 
-- **Video de respaldo (Plan B, 1–2 min):** `[Agregar enlace al video de respaldo de la demo funcionando antes de la defensa]`
-- **Presentación de defensa:** Subir PDF final en `docs/defensa.pdf`.
+- **Video de respaldo (Plan B, 1–2 min):** [`demo.mov`](demo.mov) (versionado con Git LFS)
+- **Presentación de defensa:** [`docs/defensa.pptx`](docs/defensa.pptx)
 
 ### Estructura principal del repositorio
 

@@ -5,3 +5,4 @@ data/models/**/*.pt filter=lfs diff=lfs merge=lfs -text
 data/models/**/*.pth filter=lfs diff=lfs merge=lfs -text
 data/models/**/*.safetensors filter=lfs diff=lfs merge=lfs -text
 data/models/**/*.onnx filter=lfs diff=lfs merge=lfs -text
+*.mov filter=lfs diff=lfs merge=lfs -text

@@ -77,17 +77,29 @@ from lichess_pipeline.chess_vision import (
 DEFAULT_MOVE_MODELS = (
     "approach1_scratch.pt",
     "approach1_weight_ftuning.pt",
-    "approach1_lora_ftuning.pt",
     "maia3_lora_human.pt",
     "maia3_lora_stockfish.pt",
+    "maia3_pro_elite.pt",
+)
+PRO_MOVE_MODELS = (
+    "maia3_pro_elite.pt",
 )
 # Display style per checkpoint stem: short label and BGR arrow colour.
 POLICY_STYLES: dict[str, tuple[str, tuple[int, int, int]]] = {
     "approach1_scratch": ("Scratch", (255, 255, 0)),
     "approach1_weight_ftuning": ("Weight-FT", (0, 165, 255)),
-    "approach1_lora_ftuning": ("LoRA-FT", (80, 255, 80)),
     "maia3_lora_human": ("Maia-Human", (255, 144, 30)),
     "maia3_lora_stockfish": ("Maia-SF", (235, 80, 235)),
+    "maia3_pro_elite": ("Maia-Pro", (0, 235, 130)),
+}
+# Consensus weights aligned with the Pro/Elite benchmark so Maia-Pro
+# (Maia-3 23M Pro/Elite) is not outvoted by weaker 1900-Elo baselines.
+POLICY_CONSENSUS_WEIGHTS: dict[str, float] = {
+    "Maia-Pro": 4.0,
+    "Maia-SF": 1.5,
+    "Maia-Human": 1.3,
+    "Weight-FT": 0.9,
+    "Scratch": 0.6,
 }
 FALLBACK_COLOURS = ((200, 200, 200), (0, 255, 200), (200, 120, 255))
 CASTLING_PRESETS = ("KQkq", "KQ", "kq", "-")
@@ -249,7 +261,12 @@ def parse_args() -> argparse.Namespace:
         "--move-models",
         type=Path,
         nargs="+",
-        help="Move checkpoints to compare on the live screen (default: all 5 project models in data/models/)",
+        help="Move checkpoints to compare on the live screen (default: Pro/Elite + project models in data/models/)",
+    )
+    parser.add_argument(
+        "--pro-only",
+        action="store_true",
+        help="Load only the Pro/Elite move model(s) for maximum clarity and fastest response",
     )
     parser.add_argument("--no-move-models", action="store_true", help="Run vision only without loading move models")
     parser.add_argument(
@@ -1572,32 +1589,57 @@ def draw_board_analysis(
     cv2.putText(panel, status_txt[:42], (20, y + 2), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1, cv2.LINE_AA)
     y += 30
 
-    # Consensus banner across the loaded move models
+    # Weighted consensus banner across the loaded move models (Pro/Elite prioritized)
     if all_results:
-        votes = Counter(item["san"] for item in all_results)
-        top_move, top_count = votes.most_common(1)[0]
+        weighted_scores: dict[str, float] = {}
+        raw_votes = Counter(item["san"] for item in all_results)
+        for item in all_results:
+            weight = POLICY_CONSENSUS_WEIGHTS.get(item["label"], 1.0)
+            san = item["san"]
+            weighted_scores[san] = weighted_scores.get(san, 0.0) + weight * (0.5 + float(item["probability"]))
+        top_move = max(weighted_scores, key=lambda move: (weighted_scores[move], raw_votes[move]))
+        top_count = raw_votes[top_move]
+        pro_item = next((item for item in all_results if item["label"] == "Maia-Pro"), None)
+        banner_txt = (
+            f"MEJOR JUGADA ({top_count}/{len(all_results)}): {top_move}"
+            if pro_item is None or pro_item["san"] != top_move
+            else f"PRO ({top_count}/{len(all_results)}): {top_move} ({pro_item['probability']:.0%})"
+        )
         cv2.rectangle(panel, (14, y - 16), (panel_w - 14, y + 16), (52, 62, 78), -1)
         cv2.putText(
             panel,
-            f"MEJOR JUGADA ({top_count}/{len(all_results)}): {top_move}",
+            banner_txt,
             (22, y + 5),
             cv2.FONT_HERSHEY_SIMPLEX,
-            0.58,
+            0.56,
             (90, 255, 160),
             2,
             cv2.LINE_AA,
         )
-        y += 40
+        y += 38
     else:
         y += 8
 
     # Per-model predictions table
-    cv2.putText(panel, "MODELOS DE JUGADA  ([0] todos, [1-5] uno)", (16, y), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (165, 175, 190), 1, cv2.LINE_AA)
-    y += 22
+    n_models = max(len(all_results), 1)
+    cv2.putText(
+        panel,
+        f"MODELOS DE JUGADA  ([0] todos, [1-{n_models}] uno)",
+        (16, y),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.44,
+        (165, 175, 190),
+        1,
+        cv2.LINE_AA,
+    )
+    y += 20
+    row_step = 44 if len(all_results) > 5 else 54
+    box_bot = 24 if len(all_results) > 5 else 32
+    alt_dy = 18 if len(all_results) > 5 else 22
     for idx, item in enumerate(all_results):
         selected = active_model_idx is None or active_model_idx == idx
         row_bg = (44, 48, 56) if selected else (30, 32, 36)
-        cv2.rectangle(panel, (14, y - 16), (panel_w - 14, y + 32), row_bg, -1)
+        cv2.rectangle(panel, (14, y - 15), (panel_w - 14, y + box_bot), row_bg, -1)
         cv2.circle(panel, (28, y - 2), 6, item["colour"], -1, cv2.LINE_AA)
         txt_col = (245, 245, 245) if selected else (120, 125, 135)
         cv2.putText(
@@ -1605,7 +1647,7 @@ def draw_board_analysis(
             f"[{idx + 1}] {item['label']:<11} {item['san']:<6} {item['probability']:>4.0%}",
             (42, y + 2),
             cv2.FONT_HERSHEY_SIMPLEX,
-            0.50,
+            0.48 if len(all_results) > 5 else 0.50,
             txt_col,
             1,
             cv2.LINE_AA,
@@ -1613,8 +1655,8 @@ def draw_board_analysis(
         top_moves = item.get("top_moves", [])
         if len(top_moves) > 1:
             alts = "  |  ".join(f"{san} {prob:.0%}" for _, san, prob in top_moves[1:3])
-            cv2.putText(panel, f"alt: {alts}", (42, y + 22), cv2.FONT_HERSHEY_SIMPLEX, 0.40, (165, 170, 180), 1, cv2.LINE_AA)
-        y += 54
+            cv2.putText(panel, f"alt: {alts}", (42, y + alt_dy), cv2.FONT_HERSHEY_SIMPLEX, 0.38, (165, 170, 180), 1, cv2.LINE_AA)
+        y += row_step
 
     # Compact FEN string
     y = max(y + 10, board_size - 165)
@@ -1661,7 +1703,7 @@ def load_policies(paths: list[Path], device: str | None = None) -> list[PolicySt
 
 
 def requested_policy_paths(args: argparse.Namespace) -> list[Path]:
-    """CLI paths, or the five project models that exist under data/models."""
+    """CLI paths, or the project models that exist under data/models."""
     if getattr(args, "no_move_models", False):
         return []
     if args.move_models:
@@ -1669,7 +1711,8 @@ def requested_policy_paths(args: argparse.Namespace) -> list[Path]:
     if args.move_model:
         return [args.move_model]
     models_dir = PROJECT_ROOT / "data" / "models"
-    return [path for path in (models_dir / name for name in DEFAULT_MOVE_MODELS) if path.is_file()]
+    names = PRO_MOVE_MODELS if getattr(args, "pro_only", False) else DEFAULT_MOVE_MODELS
+    return [path for path in (models_dir / name for name in names) if path.is_file()]
 
 
 # --------------------------------------------------------------------------

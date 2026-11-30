@@ -1,0 +1,320 @@
+{
+  "training_hardware": "Google Colab Tesla T4 High-RAM (15.6 GB VRAM, 8 CPUs, 51 GB RAM)",
+  "training_dataset": {
+    "total_train_positions": 1186669,
+    "val_positions": 29790,
+    "sources": {
+      "stockfish_deep": "598,206 pos (depth >= 28, -450 <= stm_cp <= 1200 or mate > 0, Multi-PV soft targets T=40cp)",
+      "tactics_pro": "359,986 pos (Lichess Puzzles Rating >= 1700, Popularity >= 75, NbPlays >= 100)",
+      "elite_gm": "237,939 pos (Elo >= 2350 both players, Normal end, no Bullet, TC >= 180s, winner/draw moves only)"
+    }
+  },
+  "maia3_pro_elite_config": {
+    "base_model": "maia3-23m",
+    "lora_rank": 32,
+    "lora_alpha": 64.0,
+    "wrapped_layers": 43,
+    "trainable_params": 2121856,
+    "total_params": 25058436,
+    "best_epoch": 2,
+    "history": [
+      {
+        "epoch": 0.0,
+        "train_loss": null,
+        "val_loss": 1.2462,
+        "val_top1": 0.5888,
+        "val_top3": 0.8524
+      },
+      {
+        "epoch": 1.0,
+        "train_loss": 1.2025,
+        "val_loss": 1.0899,
+        "val_top1": 0.6272,
+        "val_top3": 0.8722
+      },
+      {
+        "epoch": 2.0,
+        "train_loss": 1.1194,
+        "val_loss": 1.0764,
+        "val_top1": 0.6303,
+        "val_top3": 0.875
+      }
+    ]
+  },
+  "approach1_pro_elite_config": {
+    "architecture": "ChessPolicyNet(channels=256, depth=10)",
+    "total_params": 11891072,
+    "best_epoch": 4,
+    "history": [
+      {
+        "epoch": 1.0,
+        "train_loss": null,
+        "val_loss": 2.046,
+        "val_top1": 0.3743,
+        "val_top3": 0.6454
+      },
+      {
+        "epoch": 2.0,
+        "train_loss": 2.0174,
+        "val_loss": 1.9064,
+        "val_top1": 0.4068,
+        "val_top3": 0.6827
+      },
+      {
+        "epoch": 3.0,
+        "train_loss": 1.8579,
+        "val_loss": 1.8092,
+        "val_top1": 0.4316,
+        "val_top3": 0.7119
+      },
+      {
+        "epoch": 4.0,
+        "train_loss": 1.6925,
+        "val_loss": 1.7563,
+        "val_top1": 0.4483,
+        "val_top3": 0.7259
+      },
+      {
+        "epoch": 5.0,
+        "train_loss": 1.4782,
+        "val_loss": 1.7697,
+        "val_top1": 0.4571,
+        "val_top3": 0.7313
+      },
+      {
+        "epoch": 6.0,
+        "train_loss": 1.2555,
+        "val_loss": 1.88,
+        "val_top1": 0.4545,
+        "val_top3": 0.7264
+      }
+    ]
+  },
+  "benchmark_suite": {
+    "positions_per_source": 1000,
+    "total_positions": 3000,
+    "criteria": {
+      "stockfish_deep": "depth 24-27, competitive/decisive (100% disjoint from depth >= 28 train)",
+      "tactics_pro": "Rating >= 1850, Pop 60-74, exact winning moves (100% disjoint from Pop >= 75 train)",
+      "elite_gm": "Both players Elo >= 2400, month 2026-06, winner/draw moves only (100% disjoint from 2026-10 train)"
+    }
+  },
+  "results": {
+    "Old: Approach1 Scratch (1.2M)": {
+      "file": "approach1_scratch.pt",
+      "size_mb": 2.36,
+      "cpu_ms_per_pos": 0.42,
+      "per_source": {
+        "stockfish_deep": {
+          "loss": 2.15430064201355,
+          "top1": 0.364,
+          "top3": 0.65
+        },
+        "tactics_pro": {
+          "loss": 2.2561860961914064,
+          "top1": 0.361,
+          "top3": 0.647
+        },
+        "elite_gm": {
+          "loss": 1.7444419040679933,
+          "top1": 0.463,
+          "top3": 0.742
+        }
+      },
+      "pro_composite": {
+        "top1": 0.39599999999999996,
+        "top3": 0.6796666666666668,
+        "loss": 2.0516428807576497
+      }
+    },
+    "Old: Approach1 Weight-FT (1.2M)": {
+      "file": "approach1_weight_ftuning.pt",
+      "size_mb": 2.36,
+      "cpu_ms_per_pos": 0.41,
+      "per_source": {
+        "stockfish_deep": {
+          "loss": 1.8827128686904908,
+          "top1": 0.412,
+          "top3": 0.696
+        },
+        "tactics_pro": {
+          "loss": 1.9521818494796752,
+          "top1": 0.39,
+          "top3": 0.714
+        },
+        "elite_gm": {
+          "loss": 1.7414178352355958,
+          "top1": 0.466,
+          "top3": 0.749
+        }
+      },
+      "pro_composite": {
+        "top1": 0.4226666666666667,
+        "top3": 0.7196666666666666,
+        "loss": 1.8587708511352539
+      }
+    },
+    "Old: Approach1 LoRA-FT (1.2M)": {
+      "file": "approach1_lora_ftuning.pt",
+      "size_mb": 2.36,
+      "cpu_ms_per_pos": 0.41,
+      "per_source": {
+        "stockfish_deep": {
+          "loss": 2.00439666557312,
+          "top1": 0.38,
+          "top3": 0.651
+        },
+        "tactics_pro": {
+          "loss": 2.02411216545105,
+          "top1": 0.364,
+          "top3": 0.693
+        },
+        "elite_gm": {
+          "loss": 1.8112814617156983,
+          "top1": 0.438,
+          "top3": 0.724
+        }
+      },
+      "pro_composite": {
+        "top1": 0.39399999999999996,
+        "top3": 0.6893333333333334,
+        "loss": 1.9465967642466229
+      }
+    },
+    "Old: Maia-3 5M LoRA Human": {
+      "file": "maia3_lora_human.pt",
+      "size_mb": 0.82,
+      "cpu_ms_per_pos": 1.15,
+      "per_source": {
+        "stockfish_deep": {
+          "loss": 1.625577667236328,
+          "top1": 0.47,
+          "top3": 0.777
+        },
+        "tactics_pro": {
+          "loss": 1.2940755004882813,
+          "top1": 0.565,
+          "top3": 0.874
+        },
+        "elite_gm": {
+          "loss": 1.1681739501953126,
+          "top1": 0.599,
+          "top3": 0.874
+        }
+      },
+      "pro_composite": {
+        "top1": 0.5446666666666666,
+        "top3": 0.8416666666666667,
+        "loss": 1.3626090393066406
+      }
+    },
+    "Old: Maia-3 5M LoRA Stockfish": {
+      "file": "maia3_lora_stockfish.pt",
+      "size_mb": 0.82,
+      "cpu_ms_per_pos": 1.12,
+      "per_source": {
+        "stockfish_deep": {
+          "loss": 1.4734894409179689,
+          "top1": 0.496,
+          "top3": 0.801
+        },
+        "tactics_pro": {
+          "loss": 1.1588653869628907,
+          "top1": 0.603,
+          "top3": 0.905
+        },
+        "elite_gm": {
+          "loss": 1.2838861694335937,
+          "top1": 0.563,
+          "top3": 0.853
+        }
+      },
+      "pro_composite": {
+        "top1": 0.5539999999999999,
+        "top3": 0.8530000000000001,
+        "loss": 1.3054136657714845
+      }
+    },
+    "Base: Maia-3 23M (zero-shot)": {
+      "file": "maia3-23m",
+      "size_mb": 0.0,
+      "cpu_ms_per_pos": 2.33,
+      "per_source": {
+        "stockfish_deep": {
+          "loss": 1.54422314453125,
+          "top1": 0.505,
+          "top3": 0.797
+        },
+        "tactics_pro": {
+          "loss": 1.1458417358398438,
+          "top1": 0.616,
+          "top3": 0.901
+        },
+        "elite_gm": {
+          "loss": 1.1033609924316405,
+          "top1": 0.607,
+          "top3": 0.883
+        }
+      },
+      "pro_composite": {
+        "top1": 0.576,
+        "top3": 0.8603333333333333,
+        "loss": 1.2644752909342447
+      }
+    },
+    "NEW: Approach1 Pro-Elite (11.9M)": {
+      "file": "approach1_pro_elite.pt",
+      "size_mb": 22.75,
+      "cpu_ms_per_pos": 3.37,
+      "per_source": {
+        "stockfish_deep": {
+          "loss": 2.17463907623291,
+          "top1": 0.341,
+          "top3": 0.632
+        },
+        "tactics_pro": {
+          "loss": 1.7056079759597778,
+          "top1": 0.464,
+          "top3": 0.776
+        },
+        "elite_gm": {
+          "loss": 1.8824519176483154,
+          "top1": 0.4,
+          "top3": 0.7
+        }
+      },
+      "pro_composite": {
+        "top1": 0.40166666666666667,
+        "top3": 0.7026666666666667,
+        "loss": 1.9208996566136678
+      }
+    },
+    "NEW: Maia-3 23M Pro-Elite": {
+      "file": "maia3_pro_elite.pt",
+      "size_mb": 8.12,
+      "cpu_ms_per_pos": 2.95,
+      "per_source": {
+        "stockfish_deep": {
+          "loss": 1.465636962890625,
+          "top1": 0.502,
+          "top3": 0.802
+        },
+        "tactics_pro": {
+          "loss": 0.7698604583740234,
+          "top1": 0.714,
+          "top3": 0.955
+        },
+        "elite_gm": {
+          "loss": 1.1910310363769532,
+          "top1": 0.589,
+          "top3": 0.853
+        }
+      },
+      "pro_composite": {
+        "top1": 0.6016666666666667,
+        "top3": 0.87,
+        "loss": 1.1421761525472005
+      }
+    }
+  }
+}

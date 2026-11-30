@@ -102,9 +102,9 @@ cámara / pantalla / foto
 3. **Codificación canónica `18×8×8` + `ChessPolicyNet` con cabeza espacial factorizada (`1.22 M` parámetros, `2.36 MB` en `float16`):**
    - Reflejar tablero y jugada cuando mueven negras permite que la red aprenda una única representación invariante al color; la cabeza espacial factorizada (`SpatialMoveHead`, `4,096` clases `origen → destino`) reduce el tamaño frente a una capa densa directa (`~33.8 M → 1.22 M` parámetros).
    - Antes de `softmax`, `python-chess` enmascara todas las jugadas ilegales con `-1e9`, garantizando **100 % jugadas legales** por construcción sin búsqueda de árbol.
-4. **Entrenamiento en dos etapas (Full FT vs LoRA `r=8`) + `Maia-3` (`4,352` clases):**
-   - Preentrenar `ChessPolicyNet` en **3.86 M** posiciones humanas (`approach1_scratch.pt`) y luego especializar sobre **10 M** evaluaciones Stockfish permite comparar **Full-Weight FT** (100 % de los pesos, **+4.02 pp** en Stockfish Top-1) contra **LoRA `r=8`** (**86,016** parámetros entrenables = **7.0 %**, **+2.11 pp**, logrando más de la mitad de la ganancia con 93 % menos parámetros y latencia idéntica tras fusionar pesos).
-   - Los adaptadores **Maia-3 + LoRA** (`maia3_lora_human.pt` y `maia3_lora_stockfish.pt`, `0.82 MB` c/u) aprovechan la atención global del Transformer preentrenado **Chessformer** (CSSLab) y amplían el espacio de salida a **4,352 clases** para cubrir subpromociones (caballo, alfil, torre, dama).
+4. **Entrenamiento en dos etapas (`ChessPolicyNet`) + `Maia-3` (`4,352` clases) + curación Pro/Elite:**
+   - Preentrenar `ChessPolicyNet` en **3.86 M** posiciones humanas (`approach1_scratch.pt`) y luego especializar sobre **10 M** evaluaciones Stockfish (`approach1_weight_ftuning.pt`) aporta **+4.02 pp** en Stockfish Top-1. En evaluación sobre posiciones de alto nivel, `approach1_lora_ftuning.pt` (archivado en `data/models/backup/`) quedó dominado por `Weight-FT` (`39.40 %` vs `42.27 %`), por lo que fue reemplazado en los 5 modelos activos por **`maia3_pro_elite.pt`**.
+   - Los adaptadores **Maia-3 + LoRA** (`maia3_lora_human.pt` y `maia3_lora_stockfish.pt` sobre `maia3-5m`, `0.82 MB` c/u; y **`maia3_pro_elite.pt`** sobre **`maia3-23m`** con LoRA `r=32` en 43 capas, `8.12 MB`) aprovechan la atención global del Transformer **Chessformer** (CSSLab) con **4,352 clases** (incluyendo subpromociones). Curar **1.19 M** posiciones de alta calidad (Stockfish Multi-PV `depth ≥ 28`, tácticas `≥ 1700` y partidas de maestros `Elo ≥ 2350` solo del ganador/tablas) eleva la precisión táctica en posiciones difíciles (`≥ 1850`) hasta **71.40 %** (+11.1 pp sobre `Maia-SF 5M` y +32.4 pp sobre `Weight-FT`).
 
 ### Resultados principales y rendimiento en tiempo real
 
@@ -124,13 +124,13 @@ cámara / pantalla / foto
 
 Evaluados sobre muestras deterministas de los splits de prueba intactos (20 %: `774,867` posiciones de `11,624` partidas humanas no vistas y `2,000,000` posiciones Stockfish deduplicadas). En un medio juego típico (~30–40 jugadas legales), el azar equivale a ~2.5–3 % Top-1. Ver fichas individuales en [`docs/models/`](docs/models/).
 
-| Modelo (`data/models/`) | Arquitectura / Tamaño | Entrenamiento (Parám. entrenados) | Human Test Top-1 / Top-3 (Loss) | Stockfish Test Top-1 / Top-3 (Loss) | Notas clave |
+| Modelo (`data/models/`) | Arquitectura / Tamaño | Entrenamiento (Parám. entrenados) | Human / GM Test Top-1 / Top-3 (Loss) | Stockfish / Pro Test Top-1 / Top-3 (Loss) | Notas clave |
 |---|---|---|---|---|---|
 | **`approach1_scratch.pt`** | `ChessPolicyNet` (1.22 M · 2.36 MB) | Etapa 1: 3.86 M humanas (100 %) | **46.79 %** / **74.94 %** (**1.6902**) | 37.12 % / 65.30 % (2.1096) | Base humana; en pos. inicial prefiere `e2e4` (54.7 %), `d2d4` (29.0 %) |
 | **`approach1_weight_ftuning.pt`** | `ChessPolicyNet` (1.22 M · 2.36 MB) | Etapa 2 Full FT: 10 M Stockfish (100 %) | 43.67 % / 72.89 % (1.7957) | **41.14 %** / **69.75 %** (**1.8540**) | **+4.02 pp** vs Scratch en Stockfish; pos. inicial `d2d4` (41.8 %), `e2e4` (40.0 %) |
-| **`approach1_lora_ftuning.pt`** | `ChessPolicyNet` + LoRA `r=8` (2.36 MB) | Etapa 2 LoRA: 10 M Stockfish (86k · **7 %**) | 42.97 % / 72.42 % (1.8178) | **39.23 %** / **67.59 %** (1.9339) | **+2.11 pp** con 93 % menos parámetros entrenables; fusión sin sobrecarga |
-| **`maia3_lora_human.pt`** | `Maia-3` + LoRA `r=8` (0.82 MB) | Adaptador sobre humanas (~100k parám.) | Condicionado por Elo | — | 4,352 clases (soporte completo de subpromociones) |
-| **`maia3_lora_stockfish.pt`** | `Maia-3` + LoRA `r=8` (0.82 MB) | Adaptador sobre Stockfish (~100k parám.) | — | Elo objetivo 2500 | 4,352 clases (subpromociones) + atención global Chessformer |
+| **`maia3_lora_human.pt`** | `Maia-3 5M` + LoRA `r=16` (0.82 MB) | Adaptador sobre humanas (~100k parám.) | GM ≥2400: 59.90 % (Pro 3k) | Pro Compuesto: 54.47 % / 84.17 % (1.3626) | 4,352 clases (soporte completo de subpromociones) |
+| **`maia3_lora_stockfish.pt`** | `Maia-3 5M` + LoRA `r=16` (0.82 MB) | Adaptador sobre Stockfish `depth ≥ 20` | GM ≥2400: 56.30 % (Pro 3k) | Pro Compuesto: 55.40 % / 85.30 % (1.3054) | 4,352 clases (subpromociones) · Tácticas ≥1850: 60.30 % |
+| **`maia3_pro_elite.pt`** *(Pro/Elite)* | `Maia-3 23M` + LoRA `r=32` (8.12 MB) | 1.19 M curadas Pro/Elite (2.12 M · 8.5 %) | GM ≥2400: 58.90 % (Pro 3k) | **Pro Compuesto: 60.17 % / 87.00 % (1.1422)** | **Tácticas ≥1850: 71.40 %** (+11.1 pp vs `Maia-SF 5M`, +32.4 pp vs `Weight-FT`) · 43 capas LoRA |
 
 ### Reproducción en 5 comandos o menos y video de respaldo
 
@@ -222,8 +222,8 @@ Descarga los checkpoints versionados en Git LFS y comprueba que estén presentes
 uv sync
 git lfs pull
 ls data/models/approach1_scratch.pt data/models/approach1_weight_ftuning.pt \
-   data/models/approach1_lora_ftuning.pt data/models/maia3_lora_human.pt \
-   data/models/maia3_lora_stockfish.pt
+   data/models/maia3_lora_human.pt data/models/maia3_lora_stockfish.pt \
+   data/models/maia3_pro_elite.pt
 ```
 
 Si los pesos de visión (`data/models/chess-pieces.pt`, `data/models/chess-pieces-seg.pt`, `data/models/screen-chess-pieces-seg.pt`) también están publicados en LFS, quedan listos tras `git lfs pull`. Con esto puedes ir directamente a la sección [5. Ejecución local](#5-ejecución-local) sin ejecutar los cuadernos `01`–`03`.
@@ -355,7 +355,7 @@ colab exec -s lichess-train -f notebooks/03_maia.py --timeout 0 \
 # 6. Descarga los cinco modelos de jugadas a data/models/ local
 mkdir -p data/models
 for model in approach1_scratch approach1_weight_ftuning \
-             approach1_lora_ftuning maia3_lora_human maia3_lora_stockfish; do
+             maia3_lora_human maia3_lora_stockfish maia3_pro_elite; do
   colab download -s lichess-train \
     "/content/lichess-chess-games-big-data/data/models/${model}.pt" \
     "data/models/${model}.pt"
@@ -524,9 +524,9 @@ Cada modelo encontrado en `data/models/` dibuja su mejor jugada con flecha estil
 |---|---|---|---|
 | Desde cero | `approach1_scratch.pt` | cian | `1` |
 | Ajuste de pesos | `approach1_weight_ftuning.pt` | naranja | `2` |
-| Ajuste LoRA | `approach1_lora_ftuning.pt` | verde | `3` |
-| Maia-3 humano | `maia3_lora_human.pt` | azul | `4` |
-| Maia-3 Stockfish | `maia3_lora_stockfish.pt` | magenta | `5` |
+| Maia-3 humano | `maia3_lora_human.pt` | azul | `3` |
+| Maia-3 Stockfish | `maia3_lora_stockfish.pt` | magenta | `4` |
+| **Maia-3 Pro/Elite** *(principal)* | `maia3_pro_elite.pt` | verde esmeralda | `5` |
 
 - **Controles con el teclado (dentro de la ventana):**
   - `r`: volver a detectar el tablero automáticamente (tanto en `--source screen` como en webcam).
@@ -547,7 +547,7 @@ Cada modelo encontrado en `data/models/` dibuja su mejor jugada con flecha estil
   - `--hold-missing 3`: mantiene piezas ya detectadas hasta 3 frames si parpadean (`0` lo desactiva).
   - `--single-window`: muestra una sola ventana en modo cámara.
   - `--image <ruta>` y `--save-output <ruta>`: analiza una sola captura y guarda el resultado.
-  - `--move-models <archivos...>` o `--no-move-models`: elige qué modelos de jugadas cargar.
+  - `--move-models <archivos...>`, `--pro-only` o `--no-move-models`: elige qué modelos de jugadas cargar (`--pro-only` usa únicamente `maia3_pro_elite.pt`).
   - `--board-weights`: YOLO-seg opcional con clase `board`/`chessboard` como respaldo.
   - `--imgsz 416`: baja la resolución de inferencia si necesitas más FPS.
 
@@ -586,7 +586,7 @@ El sistema separa de forma modular la **percepción visual** de la **predicción
   - Localiza automáticamente el tablero (en pantalla o cámara) y aplica una homografía OpenCV para obtener una vista cenital cuadrada (`800×800`) antes de inferir con **YOLO11s-seg** (`screen-chess-pieces-seg.pt`) o **YOLO11n** (`chess-pieces.pt`).
   - La captura e inferencia corren en hilos separados con suavizado temporal (`PieceLabelSmoother`), estabilización de FEN (`FenStabilizer`), saneamiento de enroques (`sanitize_fen_castling`), control de umbral de confianza en vivo (`+`/`-`) y optimización a **TorchScript** (`imgsz=416`, 16.9 FPS en CPU).
 - **Predicción de jugadas (`src/lichess_pipeline/model/`, `notebooks/02` y `03`):**
-  - Codifica el tablero en tensores `18×8×8` desde la perspectiva del bando al turno y compara cinco modelos: tres basados en `ChessPolicyNet` (~1.22 M parámetros, guardados en `float16` de 2.36 MB: desde cero, ajuste completo y LoRA `r=8`) y dos adaptadores LoRA (<1 MB) sobre **Maia-3**.
+  - Codifica el tablero en tensores `18×8×8` desde la perspectiva del bando al turno y compara cinco modelos: dos basados en `ChessPolicyNet` (~1.22 M parámetros, guardados en `float16` de 2.36 MB: desde cero y ajuste completo) y tres adaptadores LoRA sobre **Maia-3** (`5M` humano, `5M` Stockfish y **`23M` Pro/Elite curado** con Stockfish Multi-PV `depth ≥ 28`, tácticas `≥ 1700` y partidas `Elo ≥ 2350` solo del ganador/tablas).
   - Todas las jugadas ilegales se enmascaran con `python-chess` antes del `softmax`, garantizando salidas 100 % legales.
 - **Documentación detallada:** Consulta [`docs/datasheet.md`](docs/datasheet.md), [`docs/interpretabilidad.md`](docs/interpretabilidad.md), [`docs/robustez_y_despliegue.md`](docs/robustez_y_despliegue.md), [`docs/costos.md`](docs/costos.md) y las fichas individuales en [`docs/models/`](docs/models/).
 

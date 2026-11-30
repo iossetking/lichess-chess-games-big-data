@@ -18,9 +18,9 @@ Este proyecto integra **modelos de visión por computadora** (detección, segmen
 |---|---|---|---|---|
 | **`approach1_scratch.pt`** | `ChessPolicyNet` (1.22M, 2.36 MB) | Desde cero (3.86M pos. humanas) | Human Top-1 **46.79 %** / Top-3 **74.94 %** | [`approach1_scratch_MODEL_CARD.md`](docs/models/approach1_scratch_MODEL_CARD.md) |
 | **`approach1_weight_ftuning.pt`** | `ChessPolicyNet` (1.22M, 2.36 MB) | Full FT (10M pos. Stockfish) | Stockfish Top-1 **41.14 %** / Top-3 **69.75 %** | [`approach1_weight_ftuning_MODEL_CARD.md`](docs/models/approach1_weight_ftuning_MODEL_CARD.md) |
-| **`approach1_lora_ftuning.pt`** | `ChessPolicyNet` + LoRA r=8 (2.36 MB) | LoRA 7% params (10M Stockfish) | Stockfish Top-1 **39.23 %** / Top-3 **67.59 %** | [`approach1_lora_ftuning_MODEL_CARD.md`](docs/models/approach1_lora_ftuning_MODEL_CARD.md) |
-| **`maia3_lora_human.pt`** | `Maia-3` + LoRA r=8 (0.82 MB) | Adaptador humano (4,352 clases) | Soporte completo de subpromociones | [`maia3_lora_human_MODEL_CARD.md`](docs/models/maia3_lora_human_MODEL_CARD.md) |
-| **`maia3_lora_stockfish.pt`** | `Maia-3` + LoRA r=8 (0.82 MB) | Adaptador Stockfish (4,352 clases) | Soporte completo de subpromociones | [`maia3_lora_stockfish_MODEL_CARD.md`](docs/models/maia3_lora_stockfish_MODEL_CARD.md) |
+| **`maia3_lora_human.pt`** | `Maia-3 5M` + LoRA r=16 (0.82 MB) | Adaptador humano (4,352 clases) | Pro Compuesto Top-1 **54.47 %** / Top-3 **84.17 %** | [`maia3_lora_human_MODEL_CARD.md`](docs/models/maia3_lora_human_MODEL_CARD.md) |
+| **`maia3_lora_stockfish.pt`** | `Maia-3 5M` + LoRA r=16 (0.82 MB) | Adaptador Stockfish depth ≥ 20 (4,352 clases) | Pro Compuesto Top-1 **55.40 %** / Tácticas ≥1850 **60.30 %** | [`maia3_lora_stockfish_MODEL_CARD.md`](docs/models/maia3_lora_stockfish_MODEL_CARD.md) |
+| **`maia3_pro_elite.pt`** *(principal Pro/Elite)* | `Maia-3 23M` + LoRA r=32 (8.12 MB) | 1.19M pos. curadas Pro/Elite (SF `depth≥28` Multi-PV + Tácticas `≥1700` + GM `≥2350` ganador/tablas) | Pro Compuesto Top-1 **60.17 %** / Top-3 **87.00 %** · Tácticas ≥1850 **71.40 %** | [`maia3_pro_elite_MODEL_CARD.md`](docs/models/maia3_pro_elite_MODEL_CARD.md) |
 
 ## 3. Usos previstos, usos no previstos y ética (resumen B7)
 - **Usos previstos:** Análisis educativo de ajedrez, digitalización en tiempo real de tableros físicos/2D a notación FEN, comparación académica de arquitecturas de visión y política.

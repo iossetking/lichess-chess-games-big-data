@@ -164,9 +164,12 @@ def build_policy_net(config: dict[str, Any]) -> nn.Module:
 class Maia3Policy:
     """Give a Maia-3 LoRA checkpoint the ``ChessPolicyNet`` inference interface."""
 
-    def __init__(self, model: nn.Module, device: torch.device) -> None:
+    def __init__(
+        self, model: nn.Module, device: torch.device, elo: float | None = None
+    ) -> None:
         self.model = model
         self.device = device
+        self.elo = elo
 
     def eval(self) -> Maia3Policy:
         self.model.eval()
@@ -174,10 +177,14 @@ class Maia3Policy:
 
     def predict_top_moves(self, fen: str, top_k: int = 3) -> list[tuple[str, float]]:
         from lichess_pipeline.model.maia3_lora import (
+            DEFAULT_ELO,
+        )
+        from lichess_pipeline.model.maia3_lora import (
             predict_top_moves as maia_predict,
         )
 
-        return maia_predict(self.model, fen, top_k=top_k)
+        elo = DEFAULT_ELO if self.elo is None else self.elo
+        return maia_predict(self.model, fen, top_k=top_k, elo=elo)
 
 
 def load_maia3_policy(path: Path, device: str | None = None) -> Maia3Policy:
@@ -193,8 +200,10 @@ def load_maia3_policy(path: Path, device: str | None = None) -> Maia3Policy:
     base_name = str(payload.get("base_model") or DEFAULT_MODEL_NAME)
     target = maia_device(device)
     model = load_maia3(base_name, device=target)
-    load_adapter(model, path)
-    return Maia3Policy(model.eval(), target)
+    metadata = load_adapter(model, path)
+    raw_elo = (metadata.get("extra") or {}).get("elo")
+    elo = float(raw_elo) if raw_elo is not None else None
+    return Maia3Policy(model.eval(), target, elo=elo)
 
 
 def load_policy_checkpoint(path: Path, device: str | None = None) -> Any:

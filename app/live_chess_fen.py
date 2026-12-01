@@ -2,19 +2,19 @@
 
 Examples:
     # Default: webcam pointed at a phone/monitor screen (auto-loads screen YOLO-seg + 5 move models)
-    uv run python scripts/live_chess_fen.py
+    uv run python app/live_chess_fen.py
 
     # Direct capture of a chessboard on your own screen (no webcam needed!)
-    uv run python scripts/live_chess_fen.py --source screen
+    uv run python app/live_chess_fen.py --source screen
 
     # Alternative continuous screen capture with mss (--screen-capture / --select-region)
-    uv run python scripts/live_chess_fen.py --screen-capture --select-region
+    uv run python app/live_chess_fen.py --screen-capture --select-region
 
     # Analyze a single screenshot/photo immediately
-    uv run python scripts/live_chess_fen.py --image path/to/screenshot.png
+    uv run python app/live_chess_fen.py --image path/to/screenshot.png
 
     # Physical 3D chessboard with webcam (or iPhone/Android IP stream URL)
-    uv run python scripts/live_chess_fen.py --mode physical --camera 1
+    uv run python app/live_chess_fen.py --mode physical --camera 1
 
 Hotkeys inside the live window:
     c        Calibrate 4 board corners manually by clicking (a8 -> h8 -> h1 -> a1) or re-pick screen region

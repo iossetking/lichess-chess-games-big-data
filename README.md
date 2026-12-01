@@ -463,7 +463,7 @@ uv run marimo edit notebooks/03_maia.py
 
 ### 5.2 Visión en vivo (cámara / pantalla → tablero → FEN → jugada)
 
-El script principal para probar visión + predicción de jugadas al mismo tiempo es [`scripts/live_chess_fen.py`](scripts/live_chess_fen.py). Si ya clonaste el repo y bajaste los pesos con `uv sync` y `git lfs pull`, no necesitas volver a entrenar nada: el script carga solos el modelo de visión (`data/models/screen-chess-pieces-seg.pt`) y los 5 modelos de jugadas entrenados en `data/models/`.
+El script principal para probar visión + predicción de jugadas al mismo tiempo es [`app/live_chess_fen.py`](app/live_chess_fen.py). Si ya clonaste el repo y bajaste los pesos con `uv sync` y `git lfs pull`, no necesitas volver a entrenar nada: el script carga solos el modelo de visión (`data/models/screen-chess-pieces-seg.pt`) y los 5 modelos de jugadas entrenados en `data/models/`.
 
 Sobre cada pieza detectada dibuja una **caja con el nombre en español y el porcentaje de confianza** (`peon 97%`, `caballo 97%`, `dama 98%`, etc.; en **cian** las blancas y en **naranja** las negras), opcionalmente su máscara de segmentación, y encima proyecta las flechas con la mejor siguiente jugada según los 5 modelos.
 
@@ -471,25 +471,25 @@ Sobre cada pieza detectada dibuja una **caja con el nombre en español y el porc
 
 ```bash
 # 1. Captura directa de tu pantalla (sin webcam, ideal para jugar en Chess.com o Lichess)
-uv run python scripts/live_chess_fen.py --source screen
+uv run python app/live_chess_fen.py --source screen
 
 # 2. Webcam apuntando a un celular o a otro monitor
-uv run python scripts/live_chess_fen.py
+uv run python app/live_chess_fen.py
 
 # 3. Probar con una sola captura de pantalla o foto
-uv run python scripts/live_chess_fen.py --image ruta/a/captura.png
+uv run python app/live_chess_fen.py --image ruta/a/captura.png
 
 # 4. Tablero físico 3D con webcam (usa chess-pieces.pt)
-uv run python scripts/live_chess_fen.py --mode physical
+uv run python app/live_chess_fen.py --mode physical
 ```
 
-*(Para tablero físico con segmentación: `uv run python scripts/live_chess_fen.py --mode physical --weights data/models/chess-pieces-seg.pt --require-segmentation`.)*
+*(Para tablero físico con segmentación: `uv run python app/live_chess_fen.py --mode physical --weights data/models/chess-pieces-seg.pt --require-segmentation`.)*
 
 #### Guía rápida para captura directa en pantalla (`--source screen` · 100 % automático)
 
 1. Abre tu partida de **Chess.com** o **Lichess** en un lado de tu pantalla (por ejemplo, en la mitad izquierda) y corre en tu terminal:
    ```bash
-   uv run python scripts/live_chess_fen.py --source screen
+   uv run python app/live_chess_fen.py --source screen
    ```
 2. **Detección automática sin clics ni recuadro verde:**
    - Si tu tablero ya está visible en pantalla, lo detecta solo al instante y abre directamente la ventana compacta **`Chess Assistant | 5 Modelos`** colocada al costado libre (sin tapar tu partida).
@@ -505,12 +505,12 @@ uv run python scripts/live_chess_fen.py --mode physical
 
 - **Mac + iPhone (Continuity Camera) o webcam virtual (Camo / Iriun / DroidCam):**
   ```bash
-  uv run python scripts/live_chess_fen.py --list-cameras
-  uv run python scripts/live_chess_fen.py --weights data/models/chess-pieces.pt --camera 1 --turn w --castling KQkq
+  uv run python app/live_chess_fen.py --list-cameras
+  uv run python app/live_chess_fen.py --weights data/models/chess-pieces.pt --camera 1 --turn w --castling KQkq
   ```
 - **Mac + Samsung / Android (sin drivers en Mac):** macOS no trae Continuity Camera para Android, pero puedes instalar *IP Webcam* o *DroidCam* en el teléfono y pasar la URL directamente:
   ```bash
-  uv run python scripts/live_chess_fen.py \
+  uv run python app/live_chess_fen.py \
     --weights data/models/chess-pieces.pt \
     --camera http://192.168.1.50:8080/video \
     --turn w --castling KQkq
